@@ -1013,10 +1013,21 @@
                 });
             }
             if (typeof ReadableStream !== 'undefined' && b instanceof ReadableStream) {
-                return b.getReader().read().then(function (res) {
-                    var txt = res && res.value ? new TextDecoder().decode(res.value) : '';
-                    return { raw: txt, desc: 'Stream len=' + txt.length + ' body=' + txt };
-                });
+                // Не читаем поток напрямую — это заблокировало бы init.body и
+                // сломало бы отправку запроса. Делим поток: одну ветку отдаём
+                // fetch, вторую читаем для лога.
+                try {
+                    var _branches = b.tee();
+                    init.body = _branches[0];
+                    return _branches[1].getReader().read().then(function (res) {
+                        var txt = res && res.value ? new TextDecoder().decode(res.value) : '';
+                        return { raw: txt, desc: 'Stream len=' + txt.length + ' body=' + txt };
+                    }).catch(function () {
+                        return { raw: '', desc: 'Stream (read failed)' };
+                    });
+                } catch (e) {
+                    return { raw: '', desc: 'Stream (tee failed: ' + (e && e.message) + ')' };
+                }
             }
             if (typeof Uint8Array !== 'undefined' && b instanceof Uint8Array) {
                 var txt = new TextDecoder().decode(b);
@@ -1258,18 +1269,13 @@
                 var _inputInfo = '';
                 if (typeof input === 'string') _inputInfo = 'string:' + input.slice(0, 200);
                 else if (input && input.constructor) {
-                    _inputInfo += '|callUrl=' + (input.url || '');
                     _inputInfo = input.constructor.name;
                     if (input instanceof Request) {
                         try {
                             _inputInfo += '|method=' + input.method;
-                            if (input.body && input.body.getReader) {
-                                var _rdr = input.body.getReader();
-                                _rdr.read().then(function (_r2) {
-                                    var _txt = _r2 && _r2.value ? new TextDecoder().decode(_r2.value) : '';
-                                    console.log('[YMX-tools/wave-req] session/new REQUEST BODY:', _txt.slice(0, 1000));
-                                }).catch(function () {});
-                            }
+                            // НЕ читаем input.body: getReader() блокирует поток
+                            // Request, и следующий origFetch() не может его
+                            // отправить — сайт ретраит session/new, волна висит.
                         } catch (e) { _inputInfo += '|err=' + e.message; }
                     }
                 }

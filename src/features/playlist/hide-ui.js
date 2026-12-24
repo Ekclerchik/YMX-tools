@@ -49,6 +49,44 @@ function addHideClass(node, key) {
     node.classList.add('ymt-hide-' + key);
 }
 
+function navLinkMatchesTitle(el, title) {
+    if (hideExactText(el, title)) return true;
+    // В новой вёрстке подпись лежит в span с title, а классы хешируются.
+    var ownTitle = (el.getAttribute && el.getAttribute('title')) || '';
+    if (ownTitle.replace(/\s+/g, ' ').trim() === title) return true;
+    var titled = el.querySelector ? el.querySelector('[title]') : null;
+    if (titled) {
+        var tt = (titled.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        if (tt === title) return true;
+    }
+    return false;
+}
+
+function findNavLinksByTitle(title) {
+    // Сначала ищем в навигации (новая и старая вёрстка), потом по документу.
+    var scopes = [
+        'aside[class*="Navbar_root"]',
+        'nav[class*="Navbar"]',
+        'nav',
+        '[class*="Navbar"]',
+    ];
+    var seen = [];
+    var found = [];
+    function scan(links) {
+        for (var i = 0; i < links.length; i++) {
+            if (seen.indexOf(links[i]) !== -1) continue;
+            seen.push(links[i]);
+            if (navLinkMatchesTitle(links[i], title)) found.push(links[i]);
+        }
+    }
+    for (var s = 0; s < scopes.length; s++) {
+        scan(document.querySelectorAll(scopes[s] + ' a'));
+    }
+    if (found.length) return found;
+    scan(document.querySelectorAll('a[role="link"], a[class*="buOTZq_TKQOVyjMLrXvB"]'));
+    return found;
+}
+
 function hideTag(rule, key) {
     if (rule.mode === 'select') {
         rule.selectors.forEach(function (sel) {
@@ -62,13 +100,13 @@ function hideTag(rule, key) {
 
     var node = null;
     if (rule.mode === 'nav') {
-        var navLinks = document.querySelectorAll('a[class*="buOTZq_TKQOVyjMLrXvB"]');
-        for (var i = 0; i < navLinks.length; i++) {
-            if (hideExactText(navLinks[i], rule.title)) {
-                node = navLinks[i];
-                break;
-            }
+        var navNodes = findNavLinksByTitle(rule.title);
+        for (var n = 0; n < navNodes.length; n++) {
+            addHideClass(navNodes[n], key);
+            var navLi = navNodes[n].closest ? navNodes[n].closest('li') : null;
+            if (navLi) addHideClass(navLi, key);
         }
+        return;
     } else if (rule.mode === 'block') {
         var headers = document.querySelectorAll('[class*="BlockHeader_title"]');
         for (var j = 0; j < headers.length; j++) {
